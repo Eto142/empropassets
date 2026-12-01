@@ -4,11 +4,9 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Mail\OtpMail;
-use App\Mail\WelcomeMail;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Mail;
 
 class RegisterController extends Controller
@@ -37,34 +35,23 @@ class RegisterController extends Controller
             'password' => 'required|min:8|confirmed',
         ]);
 
-        $otp = rand(100000, 999999);
-
         // Store data in session for multi-step registration
         session(['register_data' => [
             'name' => $request->name,
             'email' => $request->email,
-            'password' => bcrypt($request->password),
-            'otp' => $otp,
-            'otp_expires_at' => now()->addMinutes(5),
         ]]);
 
-        // Store or update user in DB for resuming registration later
+        // Create the account while the user completes their personal details.
         User::updateOrCreate(
             ['email' => $request->email],
             [
                 'name' => $request->name,
                 'password' => bcrypt($request->password),
-                'otp' => $otp,
-                'otp_expires_at' => now()->addMinutes(5),
                 'account_status' => 'pending',
             ]
         );
 
-        // Send OTP to email
-        Mail::to($request->email)->send(new OtpMail($otp));
-
-        return redirect()->route('personal.info')
-            ->with('success', 'Verification code sent to your email.');
+        return redirect()->route('personal.info');
     }
 
     /**
@@ -80,7 +67,7 @@ class RegisterController extends Controller
     }
 
     /**
-     * Store personal info and continue to OTP verification.
+     * Store personal info and complete registration.
      */
     public function storePersonalInfo(Request $request)
     {
@@ -91,12 +78,35 @@ class RegisterController extends Controller
             'country' => 'required|string|max:255',
         ]);
 
-        session()->put('register_data.phone', $request->phone);
-        session()->put('register_data.address', $request->address);
-        session()->put('register_data.dob', $request->dob);
-        session()->put('register_data.country', $request->country);
+        $data = session('register_data');
 
-        return redirect()->route('verify.otp');
+        if (!$data) {
+            return redirect()->route('show.register');
+        }
+
+        $user = User::where('email', $data['email'])->first();
+
+        if (!$user) {
+            return redirect()->route('show.register');
+        }
+
+        $user->update([
+            'phone' => $request->phone,
+            'address' => $request->address,
+            'dob' => $request->dob,
+            'country' => $request->country,
+            'email_verified_at' => now(),
+            'otp' => null,
+            'otp_expires_at' => null,
+            'account_status' => 'approved',
+            'approved_at' => now(),
+        ]);
+
+        session()->forget('register_data');
+        Auth::login($user);
+        $request->session()->regenerate();
+
+        return redirect()->route('home');
     }
 
     /**
