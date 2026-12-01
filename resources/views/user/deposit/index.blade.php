@@ -256,6 +256,7 @@
             <p class="page-subtitle">Add funds to your account to start investing</p>
         </div>
 
+        
         <div class="deposit-card">
             <div class="balance-display">
                 <div class="balance-label">Current Balance</div>
